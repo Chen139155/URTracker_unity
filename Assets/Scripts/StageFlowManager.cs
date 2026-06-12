@@ -45,6 +45,13 @@ public class StageFlowManager : MonoBehaviour
     /// </summary>
     public void StartStageFlow()
     {
+        // 立即通知 Python 端 Unity 已启动（不等 IDLE 结束）
+        if (zmqManager != null)
+        {
+            zmqManager.PublishTaskStage("nAnM");
+            Debug.Log("[StageFlow] Immediate nAnM signal sent to Python for sync calibration");
+        }
+
         if (_stageCoroutine != null)
         {
             StopCoroutine(_stageCoroutine);

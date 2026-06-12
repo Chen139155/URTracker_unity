@@ -14,6 +14,40 @@
 # 显式排除所有 .meta 文件（覆盖之前的允许规则）
 **/*.meta
 
+# ==== v9 release exclusions ====
+# Data files
+*.xlsx
+*.csv
+*.npz
+*.json
+!packages.json
+!manifest.json
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Experiment data & logs
+unity_py_comunicate/ur_log/
+unity_py_comunicate/experiment/
+unity_py_comunicate/Reprocess/
+
+# IDE / temp
+.trae/
+.lingma/
+model.json
+c6_*.xlsx
+c7_*.xlsx
+cc_*.xlsx
+ccc_*.xlsx
+ld_*.xlsx
+mcts_*.xlsx
+wj_*.xlsx
+ysc_*.xlsx
+*.mjb
+*.txt
+
 
 
 # This .gitignore file should be placed at the root of your Unity project directory

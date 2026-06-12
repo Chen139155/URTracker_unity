@@ -217,9 +217,11 @@ public class ZmqManager : MonoBehaviour
                             if (actionData != null)
                             {
                                 _latestMCTSAction = actionData;
-                                Debug.Log($"接收到MCTS动作: 难度={actionData.difficulty}, 反馈={actionData.feedback}, 辅助={actionData.assistance}");
-                                _targetControl.SetDifficulty(actionData.difficulty);
-                                _targetControl.SetFeedbackLevel(actionData.feedback);
+                                if (_targetControl != null)
+                                {
+                                    _targetControl.SetDifficulty(actionData.difficulty);
+                                    _targetControl.SetFeedbackLevel(actionData.feedback);
+                                }
                             }
                             break;
                     }
