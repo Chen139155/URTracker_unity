@@ -10,6 +10,7 @@ import random
 import math
 from collections import defaultdict, namedtuple
 import time
+from data_paths import resolve_data_path
 
 # 设置工作目录
 WORK_DIR = r"d:\Unity\projecct\URTracker_unity\URTracker_unity\Unity_py_comunicate"
@@ -202,8 +203,8 @@ def process_data_file(input_file_path, output_file_path):
     
     # 初始化转移模型和MCTS
     transition_model = TransitionModel()
-    model_file = "model.json"
-    if os.path.exists(model_file):
+    model_file = resolve_data_path("model.json")
+    if model_file.exists():
         transition_model.load(model_file)
     mcts = MCTS(transition_model=transition_model, iterations=100)
     

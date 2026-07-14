@@ -8,6 +8,9 @@ __version__ = '0.1'
 import sys
 import os
 main_dir = os.path.dirname(os.path.abspath(__file__))
+repo_root = os.path.abspath(os.path.join(main_dir, "..", ".."))
+if repo_root not in sys.path:
+    sys.path.insert(0, repo_root)
 sys.path.append(os.path.join(main_dir, 'Dynamic_Learning'))
 # main_zmq.py
 import threading
@@ -21,6 +24,7 @@ from zmq_modules import zmq_unity_pull_target, zmq_unity_push_cursor, zmq_pub_st
 from state_detect import state_detect_worker
 import multiprocessing
 import pandas as pd
+from data_paths import data_record_path
 import tobii_research as tr
 from URTracker_mcts import MCTSControlThread
 import traceback
@@ -130,7 +134,9 @@ def save_data_to_excel(df_window, filename=None):
     # 如果没有提供文件名，则生成一个带时间戳的文件名
     if filename is None:
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"experiment_data_{timestamp}.xlsx"
+        filename = data_record_path(f"experiment_data_{timestamp}.xlsx")
+    else:
+        filename = data_record_path(filename) if not os.path.isabs(str(filename)) else filename
     
     try:
         # 将数据转换为DataFrame
@@ -475,7 +481,7 @@ if __name__ == "__main__":
                 }
                 try:
                     ############################### 无调节修改这一行 ##################################
-                    mcts_in_q.put_nowait(mcts_data)
+                    # mcts_in_q.put_nowait(mcts_data)
                     logging.info(f"向MCTS发送数据: state_flag={state_flag}, e_c={e_c:.4f}, e_m={e_m:.4f}")
                 except queue.Full:
                     pass

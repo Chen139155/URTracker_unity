@@ -6,6 +6,7 @@ import time
 import queue
 import json
 import os
+from data_paths import resolve_data_path
 
 # ==== 状态定义 ====
 STATE_LABELS = {
@@ -30,23 +31,70 @@ for d in DifficultyLevels:
 
 # ==== 奖励函数 ====
 def compute_reward(state, action):
-    # 人的状态分值（正常最好）
-    state_score = {
-        0: 4.0,
-        1: 0.5,
-        2: 0.5,
+    """
+    Reward function aligned with:
+    R = λ1 * ΔP(x,u) - λ2 * C(x,u) + λ3 * H(x,u)
+    """
+
+    # =========================
+    # 1. 性能收益项 ΔP(x,u)
+    # =========================
+    # 状态势函数（正常最好）
+    state_potential = {
+        0: 1.0,   # 稳定
+        1: 0.3,
+        2: 0.3,
         3: 0.0
     }[state]
-    
-    # 动作挑战性（越难、越少辅助/反馈 → 得分高）
-    difficulty_score = {'low': 0.0, 'medium': 0.5, 'high': 1.0}[action.difficulty]
-    feedback_score   = {'high': 0.0, 'medium': 0.5, 'low': 1.0}[action.feedback]
-    assistance_score = {'high': 0.0, 'medium': 0.5, 'low': 1.0}[action.assistance]
 
-    challenge_score = (difficulty_score + feedback_score + assistance_score) / 3.0
+    # 用状态势函数近似 ΔP
+    delta_P = state_potential
 
-    # 奖励是两者结合，权重可调整
-    return 0.75 * state_score + 0.25 * challenge_score
+
+    # =========================
+    # 2. 负荷成本项 C(x,u)
+    # =========================
+    # 动作对应的“负荷强度”代理
+    difficulty_load = {'low': 0.2, 'medium': 0.5, 'high': 1.0}[action.difficulty]
+    assist_load     = {'high': 0.2, 'medium': 0.5, 'low': 1.0}[action.assistance]
+    feedback_load   = {'high': 0.2, 'medium': 0.5, 'low': 1.0}[action.feedback]
+
+    # 加权负荷成本（对应 α_d, α_assist, α_fb）
+    C = (
+        0.4 * difficulty_load +
+        0.3 * assist_load +
+        0.3 * feedback_load
+    )
+
+
+    # =========================
+    # 3. 高难度强化项 H(x,u)
+    # =========================
+    if state == 0:
+        H = (
+            difficulty_load +
+            assist_load +
+            feedback_load
+        ) / 3.0
+    else:
+        H = 0.0
+
+
+    # =========================
+    # 4. 总奖励函数
+    # =========================
+    lambda_1 = 0.6   # 性能收益权重
+    lambda_2 = 0.3   # 负荷惩罚权重
+    lambda_3 = 0.1   # 高难度强化权重
+
+    reward = (
+        lambda_1 * delta_P
+        - lambda_2 * C
+        + lambda_3 * H
+    )
+
+    return reward
+
 
 # ==== 状态转移概率库 ====
 import json
@@ -75,7 +123,7 @@ class TransitionModel:
         states, weights = zip(*probs.items())
         return random.choices(states, weights=weights)[0]
 
-    def save(self, filepath):
+    def save(self, filepath, verbose=True):
         # 转成可序列化格式
         serializable_counts = {}
         for (state, action), next_states in self.counts.items():
@@ -83,7 +131,8 @@ class TransitionModel:
             serializable_counts[key_str] = dict(next_states)
         with open(filepath, 'w') as f:
             json.dump(serializable_counts, f, indent=4)
-        print(f"TransitionModel 已保存到 {filepath}")
+        if verbose:
+            print(f"TransitionModel 已保存到 {filepath}")
 
     def load(self, filepath):
         if not os.path.exists(filepath):
@@ -184,13 +233,16 @@ def mcts_thread_function(mcts_input_queue, mcts_output_queue):
     # 初始化转移模型和MCTS
     transition_model = TransitionModel()
     # ==== 加载模型 ====
-    model_file = "model.json"
+    model_file = resolve_data_path("model.json")
     transition_model.load(model_file)
 
     mcts = MCTS(transition_model=transition_model, iterations=100)
     
     last_state = None
     last_action = None
+    dirty = False
+    last_save_time = time.time()
+    save_interval_sec = 30.0
     
     while True:
         try:
@@ -203,6 +255,12 @@ def mcts_thread_function(mcts_input_queue, mcts_output_queue):
                 pass
             
             if state_info:
+                if isinstance(state_info, dict) and state_info.get('command') == 'quit':
+                    if dirty:
+                        transition_model.save(model_file, verbose=False)
+                    logging.info("MCTS线程收到退出指令，已停止")
+                    break
+
                 state_flag = state_info['state_flag']
                 e_c = state_info['e_c']
                 e_m = state_info['e_m']
@@ -222,6 +280,7 @@ def mcts_thread_function(mcts_input_queue, mcts_output_queue):
                     
                     # 更新转移模型
                     transition_model.update(last_state, last_action, state_flag)
+                    dirty = True
                 
                 # 执行MCTS搜索
                 best_action_node = mcts.search(state_flag)
@@ -238,13 +297,18 @@ def mcts_thread_function(mcts_input_queue, mcts_output_queue):
                 })
                 
                 logging.info(f"MCTS推荐动作: 难度={best_action.difficulty}, 反馈={best_action.feedback}, 辅助={best_action.assistance}")
-            
-            time.sleep(1.0)  # 每秒执行一次
-            transition_model.save(model_file)
+
+            now = time.time()
+            if dirty and (now - last_save_time >= save_interval_sec):
+                transition_model.save(model_file, verbose=False)
+                last_save_time = now
+                dirty = False
+
+            time.sleep(0.1)
             
         except Exception as e:
             logging.error(f"MCTS线程错误: {e}")
-            time.sleep(1.0)
+            time.sleep(0.5)
 
 if __name__ == '__main__':
     # 初始化转移模型和MCTS

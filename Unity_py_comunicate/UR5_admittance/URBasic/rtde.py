@@ -130,7 +130,7 @@ class RTDE(threading.Thread): #, metaclass=Singleton
             self.__conn_state = ConnectionState.CONNECTED
         except (socket.timeout, socket.error):
             if self.__sock:
-                self.sock.close()
+                self.__sock.close()
             self.__sock = None
             return False
         return True
