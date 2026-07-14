@@ -376,14 +376,14 @@ if __name__ == "__main__":
     difficulty_NANM_HOLD = 3.0    # 连续 3 秒 nAnM 触发难度递增 (Zimmerli 2012)
     difficulty_D_offsets = [0.0, 75.0, 150.0, 225.0, 300.0]  # D 增量 (N·s/m)
     _last_d_level = -1  # 防重复 D 偏移发送
-    # 抽搐检测 (spasm detection): 力传感器异常尖峰 → 临时降阻抗
-    # 依据: 卒中患者痉挛时对抗高刚度可能造成伤害 (Marchal-Crespo 2009 § safety)
+    # 异常交互力保护：检测到平面力尖峰后临时提高 K，以抑制末端移动并保护使用者。
+    # 该规则只根据力阈值触发，不能据此诊断患者发生了痉挛；spasm_* 变量名为历史命名。
     SPASM_FORCE_THRESHOLD = 30.0   # |Hex| 绝对值阈值 (N), 使用原始力 (pre-Kalman)
-    SPASM_COOLDOWN_STEPS = 50      # 抽搐后 1 秒冷却期
-    SPASM_K_MULTIPLIER = 4.0        # 抽搐时 K 倍率
+    SPASM_COOLDOWN_STEPS = 50      # 保护保持 50 个控制循环；实际秒数取决于运行频率
+    SPASM_K_MULTIPLIER = 4.0       # 保护触发时 K×4，提高约束力
     spasm_active = False
     spasm_cooldown_counter = 0
-    _pre_spasm_K = None  # 痉挛前 K，冷却结束后恢复
+    _pre_spasm_K = None  # 保护触发前的 K，保持结束后恢复
     # 获取当前的K、D、M参数 TODO：？
     baseline_params = phase1_config.get("baseline_params", {})
     current_K = np.array(baseline_params.get("K", [600.0, 600.0, 600.0]), dtype=float)
@@ -708,10 +708,10 @@ if __name__ == "__main__":
                     # feedback 跟 cognitive: 分心→多引导；专注→少提示
                     # assistance 跟 motor: 跟踪差→多帮；跟踪好→放手
                     _sf_map = {
-                        0: ('high',   'low',    'low'),     # nAnM: 全自主
+                        0: ('high',   'low',    'low'),     # nAnM: 最小安全辅助（自主意图）
                         1: ('low',    'medium', 'high'),    # nAaM: 运动差但专注
                         2: ('medium', 'high',   'low'),     # aAnM: 运动好但分心
-                        3: ('low',    'high',   'high'),    # aAaM: 全辅助
+                        3: ('low',    'high',   'high'),    # aAaM: 正常训练范围内高辅助
                     }
                     _dfa = _sf_map.get(state_flag, ('medium', 'medium', 'medium'))
                     mcts_difficulty = _dfa[0]
@@ -840,14 +840,14 @@ if __name__ == "__main__":
                     logging.info(f"辅助级别渐变切换完成: {last_mcts_assistance}")
 
 
-            # ── 抽搐检测 (Spasm Detection) ──
+            # ── 异常交互力保护（历史变量名保留 spasm）──
             # 使用原始力 (pre-Kalman, 从控制器 self.force_raw 传来)
             _hex_mag = float(np.sqrt(state.get("Hex_x", 0.0)**2 + state.get("Hex_y", 0.0)**2))
             if spasm_cooldown_counter > 0:
                 spasm_cooldown_counter -= 1
                 if spasm_cooldown_counter == 0 and spasm_active:
                     spasm_active = False
-                    # 恢复痉挛前的 K，防止指数爆炸
+                    # 恢复保护触发前的 K，防止连续触发造成 K 指数叠加
                     if _pre_spasm_K is not None:
                         try:
                             cmd_q.put_nowait({

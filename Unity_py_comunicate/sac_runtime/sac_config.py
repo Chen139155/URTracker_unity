@@ -5,7 +5,9 @@ import os
 import numpy as np
 
 # ---------------------------------------------------------------------------
-# Baseline parameters (must match training env: K=250, D=94, M=40)
+# Training-domain reference parameters (must match training env: K=250, D=94, M=40)
+# Real-robot engineering reference is K=600, D=225, M=100; it was tuned in practice,
+# not established by a formal transparency-calibration experiment.
 # ---------------------------------------------------------------------------
 BASELINE_K = np.array([250.0, 250.0, 250.0], dtype=np.float64)
 BASELINE_D = np.array([94.0, 94.0, 94.0], dtype=np.float64)   # D/K=94/250=0.376 ≈ real 225/600
@@ -39,14 +41,14 @@ MODEL_PATH_DEFAULT = os.path.join(REPO_ROOT, "models", "sac_myoarm_v8.zip")
 
 CONTROL_HZ = 50
 SIM_DURATION_SEC = 25.0
-BASELINE_WARMUP_STEPS = 500  # 10 s @ 50 Hz
+BASELINE_WARMUP_STEPS = 500  # nominally 10 s @ 50 Hz; real duration follows the actual loop rate
 ERROR_BUFFER_SIZE = 50       # sliding window for smoothed error (obs[8])
 
 # ---------------------------------------------------------------------------
 # Safety clipping (hard bounds on final params)
 # ---------------------------------------------------------------------------
 SAFETY_K_MIN = BASELINE_K * 0.3
-SAFETY_K_MAX = BASELINE_K * 2.5   # allow up to K=625 for spasm protection
+SAFETY_K_MAX = BASELINE_K * 2.5   # policy-output bound; emergency K×4 is applied outside SACBridge
 SAFETY_D_MIN = BASELINE_D * 0.3
 SAFETY_D_MAX = BASELINE_D * 2.0
 SAFETY_M_MIN = BASELINE_M * 0.3

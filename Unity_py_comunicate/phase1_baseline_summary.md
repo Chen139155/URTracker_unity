@@ -1,5 +1,9 @@
 # Phase1 Baseline Review
 
+> Scope: this automated review checks file completeness, phase/controller flags, and record counts.
+> It is an engineering data-integrity check, not evidence of parameter optimality, transparency,
+> clinical effectiveness, independent participants, or repeated-subject reliability.
+
 - generated_at: 2026-05-08T12:03:49.307237
 - data_dir: D:\RL\data_records
 - runs_required: 3
