@@ -32,6 +32,7 @@ import hex  # keep using your hex.udp_get() - must return array-like [fx,fy,fz,t
 
 logger = logging.getLogger(__name__)
 
+
 class KalmanFilter:
     """
     A simple Kalman Filter implementation for 1D or multi-dimensional systems.

@@ -6,17 +6,32 @@ public class TimerUI : MonoBehaviour
     public TextMeshProUGUI timerText;  // 拖入UI组件
     private float startTime;
     private bool isTiming = false;
+    private bool isCountingDown = false;
+    private float countdownEndTime;
 
     void Start()
     {
-        StartTimer();  // 游戏一开始就计时
+        isTiming = false;
+        if (timerText != null)
+            timerText.text = "00:00";
     }
 
     void Update()
     {
-        if (isTiming)
+        if (timerText == null)
         {
-            float elapsed = Time.time - startTime;
+            return;
+        }
+
+        if (isCountingDown)
+        {
+            float remaining = countdownEndTime - Time.realtimeSinceStartup;
+            int displayedSeconds = Mathf.Max(1, Mathf.CeilToInt(remaining));
+            timerText.text = displayedSeconds.ToString();
+        }
+        else if (isTiming)
+        {
+            float elapsed = Time.realtimeSinceStartup - startTime;
 
             // 转换成 分:秒 格式
             int minutes = Mathf.FloorToInt(elapsed / 60f);
@@ -28,12 +43,30 @@ public class TimerUI : MonoBehaviour
 
     public void StartTimer()
     {
-        startTime = Time.time;
+        isCountingDown = false;
+        startTime = Time.realtimeSinceStartup;
         isTiming = true;
+
+        if (timerText != null)
+            timerText.text = "00:00";
+    }
+
+    public void StartCountdown(float seconds)
+    {
+        isTiming = false;
+        isCountingDown = true;
+        countdownEndTime = Time.realtimeSinceStartup + Mathf.Max(0f, seconds);
+
+        if (timerText != null)
+        {
+            int displayedSeconds = Mathf.Max(1, Mathf.CeilToInt(seconds));
+            timerText.text = displayedSeconds.ToString();
+        }
     }
 
     public void StopTimer()
     {
         isTiming = false;
+        isCountingDown = false;
     }
 }

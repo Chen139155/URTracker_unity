@@ -49,6 +49,7 @@ public class TargetControl : MonoBehaviour
     
     // 是否开始运动的标志
     private bool isMovementStarted = false;
+    private bool isCalibrationHeld = false;
 
     void Start()
     {
@@ -91,23 +92,24 @@ public class TargetControl : MonoBehaviour
         float y = Mathf.Sin(Mathf.Deg2Rad * angle) * radius;
         transform.position = new Vector3(x, y, transform.position.z);
 
-        // 计算副物体的位置（固定半径）
-        if (secondaryObject != null)
-        {
-            secX = Mathf.Cos(Mathf.Deg2Rad * angle) * secondaryRadius;
-            secY = Mathf.Sin(Mathf.Deg2Rad * angle) * secondaryRadius;
-            secondaryObject.transform.position = new Vector3(secX, secY, secondaryObject.transform.position.z);
-        }
+        UpdateSecondaryPosition();
 
         // 基于实际时间改变角速度，而不是基于角度
         currentSpeed = currentDifficulty_setting.initialSpeed + Mathf.Cos(Mathf.Deg2Rad * speedChangeFrequency * speedChangePhase) * currentDifficulty_setting.speedChangeRate;
 
-        if (secondaryObject != null && secondaryObject.activeSelf)
-        {
-            secX = Mathf.Cos(Mathf.Deg2Rad * angle) * secondaryRadius;
-            secY = Mathf.Sin(Mathf.Deg2Rad * angle) * secondaryRadius;
-            secondaryObject.transform.position = new Vector3(secX, secY, secondaryObject.transform.position.z);
-        }
+    }
+
+    private void UpdateSecondaryPosition()
+    {
+        if (secondaryObject == null)
+            return;
+
+        secX = Mathf.Cos(Mathf.Deg2Rad * angle) * secondaryRadius;
+        secY = Mathf.Sin(Mathf.Deg2Rad * angle) * secondaryRadius;
+        secondaryObject.transform.position = new Vector3(
+            secX,
+            secY,
+            secondaryObject.transform.position.z);
     }
 
     private void InitializePosition()
@@ -115,29 +117,25 @@ public class TargetControl : MonoBehaviour
         // 重置角度变量
         angle = 0f;
         speedChangePhase = 0f;
+        timeElapsed = 0f;
         
         // 设置初始位置（角度为0时的位置）
         float x = radius;
         float y = 0f;
         transform.position = new Vector3(x, y, transform.position.z);
         
-        // 设置副物体的初始位置
-        if (secondaryObject != null)
-        {
-            secX = secondaryRadius;
-            secY = 0f;
-            secondaryObject.transform.position = new Vector3(secX, secY, secondaryObject.transform.position.z);
-        }
+        // Keep the distractor centered on the primary target for this gaze protocol.
+        UpdateSecondaryPosition();
         
         // 如果副物体闪烁协程不存在，启动
-        if (secondaryObjectBlinkCoroutine == null)
+        if (!isCalibrationHeld && secondaryObjectBlinkCoroutine == null)
         {
             // StopCoroutine(secondaryObjectBlinkCoroutine);
             secondaryObjectBlinkCoroutine = StartCoroutine(SecondaryObjectBlink());
         }
         
         // 如果半径变化协程不存在，启动
-        if (radiusChangeCoroutine == null)
+        if (!isCalibrationHeld && radiusChangeCoroutine == null)
         {
             // StopCoroutine(radiusChangeCoroutine);
             radiusChangeCoroutine = StartCoroutine(AutoRadiusChange());
@@ -153,23 +151,27 @@ public class TargetControl : MonoBehaviour
         if (secondaryObjectBlinkCoroutine != null)
         {
             StopCoroutine(secondaryObjectBlinkCoroutine);
+            secondaryObjectBlinkCoroutine = null;
         }
         if (radiusChangeCoroutine != null)
         {
             StopCoroutine(radiusChangeCoroutine);
+            radiusChangeCoroutine = null;
         }
     }
 
     private void StartMove()
     {
+        if (isCalibrationHeld)
+            return;
+
         if (!isMovementStarted)
         {
             isMovementStarted = true;
             // Debug.Log("开始运动");
         }
-        if (secondaryObjectBlinkCoroutine != null)
+        if (secondaryObjectBlinkCoroutine == null)
         {
-            // StopCoroutine(secondaryObjectBlinkCoroutine);
             secondaryObjectBlinkCoroutine = StartCoroutine(SecondaryObjectBlink());
         }
         
@@ -180,6 +182,28 @@ public class TargetControl : MonoBehaviour
             radiusChangeCoroutine = StartCoroutine(AutoRadiusChange());
         }
 
+    }
+
+    public void HoldAtInitialPositionForCalibration()
+    {
+        isCalibrationHeld = true;
+        StopMove();
+        InitializePosition();
+        if (secondaryObject != null)
+        {
+            secondaryObject.SetActive(true);
+        }
+        Debug.Log("[TargetControl] Primary target held at the standard initial point for calibration");
+    }
+
+    public void ReleaseCalibrationHold()
+    {
+        if (!isCalibrationHeld)
+            return;
+
+        isCalibrationHeld = false;
+        StartMove();
+        Debug.Log("[TargetControl] Calibration hold released; standard target motion started");
     }
 
     

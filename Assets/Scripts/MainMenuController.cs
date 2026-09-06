@@ -13,6 +13,7 @@ public class MainMenuController : MonoBehaviour
     public GameObject GameUI;
     public GameObject finishUI;
     public StageFlowManager stageFlowManager;
+    public TimerUI trialTimer;
 
     private void Start()
     {
@@ -36,6 +37,15 @@ public class MainMenuController : MonoBehaviour
 
     public void OnPlayButtonClicked()
     {
+        ExperimentCueReceiver0811 formalReceiver = FindObjectOfType<ExperimentCueReceiver0811>();
+        if (formalReceiver != null && formalReceiver.TryStartPreparedTrial())
+        {
+            return;
+        }
+        if (trialTimer != null)
+        {
+            trialTimer.StartTimer();
+        }
         if (UIManager.Instance != null)
         {
             UIManager.Instance.ShowOnlyUIPanel("GameUI");

@@ -46,11 +46,10 @@ public class ZmqManager : MonoBehaviour
     private bool _isReceiverInitialized = false;
     private bool _isPublisherInitialized = false;
     private bool _isPublisherRunning = true;
+    private bool _cleanupCompleted = false;
+    private bool _netMqAcquired = false;
     
-    // 副目标坐标
-    private float secX = 4.0f, secY = 0.0f;
-    
-    // 引用TargetControl脚本来获取secX和secY值
+    // The TargetControl component lives on the visible primary motion target.
     private TargetControl _targetControl;
     
     // 用于存储接收到的数据
@@ -67,6 +66,8 @@ public class ZmqManager : MonoBehaviour
 
     void Start()
     {
+        NetMqPlayModeLifecycle.Acquire();
+        _netMqAcquired = true;
         _targetControl = GetComponent<TargetControl>();
         InitializeReceiver();
         InitializePublisher();
@@ -133,18 +134,14 @@ public class ZmqManager : MonoBehaviour
 
     void FixedUpdate()
     {
-        // 处理副目标位置发布
+        // Publish the visible primary motion target used by the participant.
         if (_isPublisherInitialized && _isPublisherRunning)
         {
-            // 获取TargetControl中的secX和secY值
             if (_targetControl != null)
             {
-                secX = _targetControl.SecX;
-                secY = _targetControl.SecY;
+                Vector3 primaryPosition = _targetControl.transform.position;
+                PublishPrimaryTargetPosition(new Vector2(primaryPosition.x, primaryPosition.y));
             }
-
-            Vector2 secondaryPos = new Vector2(secX, secY);
-            PublishSecondaryPosition(secondaryPos);
         }
     }
     void Update()
@@ -208,7 +205,6 @@ public class ZmqManager : MonoBehaviour
                                     _targetEM = Mathf.Clamp(metricsData.e_m, metricsBar_e_m.minValue, metricsBar_e_m.maxValue);
                                 }
                                 _isSmoothing = true;
-                                Debug.Log($"接收到指标数据: e_c={metricsData.e_c:F4}, e_m={metricsData.e_m:F4}");
                             }
                             break;
                             
@@ -310,7 +306,7 @@ public class ZmqManager : MonoBehaviour
     //         Debug.LogError($"发布目标位置失败: {e.Message}");
     //     }
     // }
-    public void PublishSecondaryPosition(Vector2 position)
+    public void PublishPrimaryTargetPosition(Vector2 position)
     {
         if (!_isPublisherInitialized || !_isPublisherRunning) return;
 
@@ -319,14 +315,16 @@ public class ZmqManager : MonoBehaviour
             // 将topic和数据合并为单条消息
             var data = new {
                 topic = "TargetPosition",
+                target_role = "primary_motion_target",
                 x = position.x,
-                y = position.y
+                y = position.y,
+                unity_realtime_seconds = Time.realtimeSinceStartup,
+                unity_frame = Time.frameCount
             };
             
             string jsonData = JsonConvert.SerializeObject(data);
             // 使用非阻塞发送避免潜在的阻塞问题
             _publisherSocket.TrySendFrame(jsonData);
-            Debug.Log($"[ZmqManager] 发布消息: {jsonData}");
         }
         catch (System.Exception e)
         {
@@ -375,6 +373,8 @@ public class ZmqManager : MonoBehaviour
     
     private void CleanupResources()
     {
+        if (_cleanupCompleted) return;
+        _cleanupCompleted = true;
         _isReceiverInitialized = false;
         _isPublisherInitialized = false;
         
@@ -383,7 +383,8 @@ public class ZmqManager : MonoBehaviour
             // 清理光标订阅套接字
             if (_subSocket != null)
             {
-                _subSocket.Close();
+                _subSocket.Options.Linger = System.TimeSpan.Zero;
+                _subSocket.Dispose();
                 _subSocket = null;
             }
         }
@@ -396,6 +397,7 @@ public class ZmqManager : MonoBehaviour
             // 清理发布套接字
             if (_publisherSocket != null)
             {
+                _publisherSocket.Options.Linger = System.TimeSpan.Zero;
                 _publisherSocket.Dispose();
                 _publisherSocket = null;
             }
@@ -404,15 +406,11 @@ public class ZmqManager : MonoBehaviour
         {
             Debug.LogError($"关闭PublisherSocket时出错: {e.Message}");
         }
-        
-        try
+
+        if (_netMqAcquired)
         {
-            // 清理NetMQ配置
-            NetMQConfig.Cleanup();
-        }
-        catch (System.Exception e)
-        {
-            Debug.LogError($"NetMQ清理时出错: {e.Message}");
+            NetMqPlayModeLifecycle.Release();
+            _netMqAcquired = false;
         }
         
         Debug.Log("UnityCursorAndTargetHandler 资源已清理");

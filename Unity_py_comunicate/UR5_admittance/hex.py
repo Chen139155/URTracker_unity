@@ -100,18 +100,26 @@ def signed_hex2bin(hex_str: str, bin_width: int = -1) -> str:
 def signed_hex2dec(hex_str: str) -> int:
     return signed_bin2dec(signed_hex2bin(hex_str))
 
-def udp_get():
+def udp_get(timeout_s=0.1):
     ip = '10.168.2.214'
     port = 49152
     udp_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     udp_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, True)
+    udp_socket.settimeout(float(timeout_s))
     udp_socket.connect((ip,int(port)))
     inp='1234' \
         '0002' \
         '0000' \
         '0001'
     udp_socket.send(codecs.decode(inp,'hex'))
-    data= udp_socket.recv(1024)
+    try:
+        data = udp_socket.recv(1024)
+    except Exception:
+        udp_socket.close()
+        raise
+    if not data:
+        udp_socket.close()
+        raise RuntimeError('Force sensor returned an empty UDP packet')
     if data:
         #print(data)
         # print(time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t)))
@@ -119,6 +127,9 @@ def udp_get():
         str_data = binascii.b2a_hex(data)
         new_data = str(str_data,encoding='utf-8')
         dd=new_data[24:]
+        if len(dd) < 48:
+            udp_socket.close()
+            raise RuntimeError(f'Force sensor packet is too short: {len(dd)} hex characters')
         fx=signed_hex2dec(dd[0:8])/10000
         fy=signed_hex2dec(dd[8:16])/10000
         fz=signed_hex2dec(dd[16:24])/10000

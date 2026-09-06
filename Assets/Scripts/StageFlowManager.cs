@@ -27,6 +27,7 @@ public class StageFlowManager : MonoBehaviour
     private Coroutine _stageCoroutine;
     private Coroutine _timerCoroutine; // 专门跑计时的协程
     private int _currentStageIndex = -1;
+    private bool _externalProtocolActive = false;
 
     // 阶段切换事件，订阅的模块可根据 stageName 修改状态
     public event Action<string> OnStageChanged;
@@ -45,6 +46,12 @@ public class StageFlowManager : MonoBehaviour
     /// </summary>
     public void StartStageFlow()
     {
+        if (_externalProtocolActive)
+        {
+            Debug.LogWarning("[StageFlow] 外部实验流程正在控制阶段，忽略内部阶段启动请求");
+            return;
+        }
+
         // 立即通知 Python 端 Unity 已启动（不等 IDLE 结束）
         if (zmqManager != null)
         {
@@ -57,6 +64,42 @@ public class StageFlowManager : MonoBehaviour
             StopCoroutine(_stageCoroutine);
         }
         _stageCoroutine = StartCoroutine(RunStageFlow());
+    }
+
+    /// <summary>
+    /// 由外部 Python 实验协议接管阶段计时。目标保持标准 nAnM 轨迹，
+    /// 不再自动进入旧的四种 60 秒任务条件。
+    /// </summary>
+    public void StartExternalExperimentFlow()
+    {
+        _externalProtocolActive = true;
+        if (_stageCoroutine != null)
+        {
+            StopCoroutine(_stageCoroutine);
+            _stageCoroutine = null;
+        }
+        if (_timerCoroutine != null)
+        {
+            StopCoroutine(_timerCoroutine);
+            _timerCoroutine = null;
+        }
+        _currentStageIndex = -1;
+        SwitchStage("nAnM", 0f);
+        Debug.Log("[StageFlow] 已切换为外部固定阻抗实验流程");
+    }
+
+    /// <summary>
+    /// 结束外部实验流程并通知目标控制器停止运动。
+    /// </summary>
+    public void FinishExternalExperimentFlow()
+    {
+        if (!_externalProtocolActive)
+        {
+            return;
+        }
+        SwitchStage("FINISH", 0f);
+        _externalProtocolActive = false;
+        Debug.Log("[StageFlow] 外部固定阻抗实验流程结束");
     }
 
     private IEnumerator RunStageFlow()
@@ -135,6 +178,12 @@ public class StageFlowManager : MonoBehaviour
     /// </summary>
     public void SkipToNextStage()
     {
+        if (_externalProtocolActive)
+        {
+            Debug.LogWarning("[StageFlow] 外部实验流程运行期间不能用 PageDown 切换内部阶段");
+            return;
+        }
+
         if (_stageCoroutine != null)
         {
             StopCoroutine(_stageCoroutine);

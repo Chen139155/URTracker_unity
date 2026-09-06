@@ -26,6 +26,7 @@ __copyright__ = "Copyright 2017, Rope Robotics ApS, Denmark"
 __license__ = "MIT License"
 
 from pkg_resources import resource_filename
+import copy
 import URBasic
 import threading
 import socket
@@ -88,12 +89,16 @@ class RTDE(threading.Thread): #, metaclass=Singleton
         self._logger = logger.__dict__[name]
         self.__reconnectTimeout = 600 #Seconds (while in run)
         self.__dataSend = RTDEDataObject()
-        # always use the rtdeCOnfiguration in the packages folder
-        conf_filename = resource_filename(__name__, 'rtdeConfigurationDefault.xml')
-        self.__conf_filename = conf_filename
+        # Use the package default only when the caller did not supply a recipe.
+        # The previous unconditional assignment silently discarded the caller's
+        # hardware/logging recipe.
+        if conf_filename is None:
+            conf_filename = resource_filename(__name__, 'rtdeConfigurationDefault.xml')
+        self.__conf_filename = os.path.abspath(os.fspath(conf_filename))
         self.__stop_event = True
         threading.Thread.__init__(self)
-        self.__dataEvent = threading.Condition()
+        self.__modelLock = threading.RLock()
+        self.__dataEvent = threading.Condition(self.__modelLock)
 
         self.__conn_state = ConnectionState.DISCONNECTED
         self.__sock = None
@@ -105,6 +110,7 @@ class RTDE(threading.Thread): #, metaclass=Singleton
         self.__controllerVersion = None
         self.__protocol_version = None
         self.__packageCounter = 0
+        self.__receive_buffer = bytes()
         self.start()
         self._logger.info('RTDE constructor done')
 
@@ -127,6 +133,7 @@ class RTDE(threading.Thread): #, metaclass=Singleton
             self.__sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.__sock.settimeout(DEFAULT_TIMEOUT)
             self.__sock.connect((self.__robotModel.ipAddress, 30004))
+            self.__receive_buffer = bytes()
             self.__conn_state = ConnectionState.CONNECTED
         except (socket.timeout, socket.error):
             if self.__sock:
@@ -142,6 +149,7 @@ class RTDE(threading.Thread): #, metaclass=Singleton
         if self.__sock:
             self.__sock.close()
             self.__sock = None
+        self.__receive_buffer = bytes()
         self.__conn_state = ConnectionState.DISCONNECTED
         return True
 
@@ -160,6 +168,41 @@ class RTDE(threading.Thread): #, metaclass=Singleton
         '''
 
         return self.__conn_state >= ConnectionState.STARTED
+
+    def getConfigurationFilename(self):
+        """Return the exact RTDE XML recipe selected for this connection."""
+        return self.__conf_filename
+
+    def getControllerVersion(self):
+        """Return a stable controller-version tuple, or ``None`` before handshake."""
+        with self.__modelLock:
+            if self.__controllerVersion is None:
+                return None
+            return tuple(self.__controllerVersion)
+
+    def getDataSnapshot(self, field_names=None):
+        """Copy RTDE fields and metadata atomically from one completed packet.
+
+        This method never performs a network request and never waits for another
+        packet.  Missing or unsubscribed fields remain ``None`` so recording code
+        cannot silently replace unavailable current or torque data with zeros.
+        """
+        with self.__modelLock:
+            if field_names is None:
+                field_names = tuple(self.__robotModel.dataDir.keys())
+            snapshot = {
+                name: copy.deepcopy(self.__robotModel.dataDir.get(name))
+                for name in field_names
+            }
+            snapshot['_rtde_package_counter'] = int(self.__packageCounter)
+            snapshot['_rtde_controller_version'] = (
+                tuple(self.__controllerVersion)
+                if self.__controllerVersion is not None
+                else None
+            )
+            snapshot['_rtde_protocol_version'] = self.__protocol_version
+            snapshot['_rtde_configuration_filename'] = self.__conf_filename
+            return snapshot
 
     def __getControllerVersion(self):
         '''
@@ -397,8 +440,6 @@ class RTDE(threading.Thread): #, metaclass=Singleton
             return False
 
     def __receive(self):
-        byte_buffer = bytes()
-
         (readable, _, _) = select.select([self.__sock], [], [], DEFAULT_TIMEOUT)
         if (len(readable)):
             more = self.__sock.recv(4096)  # TODO: MAKE THIS 4096 instead of 16384
@@ -406,14 +447,15 @@ class RTDE(threading.Thread): #, metaclass=Singleton
                 self._logger.info("RTDE disconnected")
                 self.__disconnect()
                 return None
-            byte_buffer +=  more
+            self.__receive_buffer += more
 
-        while len(byte_buffer) >= 3:
-            (packet_size, packet_command) = struct.unpack_from('>HB', byte_buffer)
-            buffer_length = len(byte_buffer)
+        while len(self.__receive_buffer) >= 3:
+            (packet_size, packet_command) = struct.unpack_from('>HB', self.__receive_buffer)
+            buffer_length = len(self.__receive_buffer)
 
             if ((buffer_length) >= packet_size):
-                packet, byte_buffer = byte_buffer[3:packet_size], byte_buffer[packet_size:]
+                packet = self.__receive_buffer[3:packet_size]
+                self.__receive_buffer = self.__receive_buffer[packet_size:]
                 data = self.__decodePayload(packet_command, packet)
 
                 if(packet_command == Command.RTDE_GET_URCONTROL_VERSION):
@@ -450,31 +492,32 @@ class RTDE(threading.Thread): #, metaclass=Singleton
                 elif(packet_command == Command.RTDE_DATA_PACKAGE):
                     self.__updateModel(data)
                 elif(packet_command == 0):
-                    byte_buffer = bytes()
-            else:  # TODO: make this so that it still checks the packet content
-                print("skipping package - unexpected packet_size - length: " , str(len(byte_buffer)), str(packet_size), str(packet_command))
-                byte_buffer = bytes()
-
-        if len(byte_buffer) != 0:
-            self._logger.warning('skipping package - not a package but buffer was not empty')
-            byte_buffer = bytes()
+                    self.__receive_buffer = bytes()
+            else:
+                # TCP may split one RTDE packet across multiple recv() calls.
+                # Keep the partial packet until the remaining bytes arrive.
+                break
 
     def __updateModel(self, rtde_data_package):
-        self.__packageCounter = self.__packageCounter + 1
-        #print("got a rtde package nr " + str(self.__packageCounter))
-        #print("RTDe Package keys:", rtde_data_package.keys())
-        if(self.__packageCounter % 1000 == 0):
-            self._logger.info("Total packages: " + str(self.__packageCounter))
-        if(self.__robotModel.dataDir['timestamp'] != None):
-            delta = rtde_data_package['timestamp'] - self.__robotModel.dataDir['timestamp']
-            if(delta > 0.00800001):
-                self._logger.error("Lost some RTDE at " + str(rtde_data_package['timestamp']) + " - " + str(delta*1000) + " milliseconds since last package")
-        for tagname in rtde_data_package.keys():
-            self.__robotModel.dataDir[tagname] = rtde_data_package[tagname]
+        with self.__dataEvent:
+            self.__packageCounter = self.__packageCounter + 1
+            #print("got a rtde package nr " + str(self.__packageCounter))
+            #print("RTDe Package keys:", rtde_data_package.keys())
+            if(self.__packageCounter % 1000 == 0):
+                self._logger.info("Total packages: " + str(self.__packageCounter))
+            previous_timestamp = self.__robotModel.dataDir['timestamp']
+            if previous_timestamp is not None and 'timestamp' in rtde_data_package:
+                delta = rtde_data_package['timestamp'] - previous_timestamp
+                if(delta > 0.00800001):
+                    self._logger.error("Lost some RTDE at " + str(rtde_data_package['timestamp']) + " - " + str(delta*1000) + " milliseconds since last package")
+            for tagname in rtde_data_package.keys():
+                self.__robotModel.dataDir[tagname] = rtde_data_package[tagname]
+            self.__dataEvent.notify_all()
 
     def __verifyControllerVersion(self, data):
-        self.__controllerVersion = data
-        (major, minor, bugfix, build) = self.__controllerVersion
+        with self.__modelLock:
+            self.__controllerVersion = tuple(data)
+            (major, minor, bugfix, build) = self.__controllerVersion
         if major and minor and bugfix:
             self._logger.info('Controller version: ' + str(major) + '.' + str(minor) + '.' + str(bugfix) + '-' + str(build))
             if major <= 3 and minor <= 2 and bugfix < 19171:
