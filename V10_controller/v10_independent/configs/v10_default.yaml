@@ -1,0 +1,215 @@
+version: V10-R20260807-04
+created: 2026-08-07
+
+timing:
+  outer_decision_hz: 50
+  inner_dynamics_hz: 500
+  episode_seconds: 25
+  motion_window_seconds: 1.0
+  gaze_window_seconds: 1.0
+  recent_error_window_seconds: 0.25
+  mechanical_window_seconds: 1.0
+  patient_response_window_seconds: 4.0
+  derivative_min_dt_ratio: 0.25
+  derivative_max_dt_ratio: 4.0
+
+observation:
+  contract_version: 1.0-immediate-task-frame-observable
+  profile: global_target_task_local_interaction_robot_force_gaze_applied_k
+  available_profiles:
+    - multimodal_v1
+    - mechanical_v1
+    - multimodal_v2
+    - mechanical_v2
+    - multimodal_v3
+    - mechanical_v3
+    - multimodal_v4
+    - mechanical_v4
+    - multimodal_direct_v1
+    - mechanical_direct_v1
+    - multimodal_patient_support_v1
+    - mechanical_patient_support_v1
+    - multimodal_patient_response_v1
+    - mechanical_patient_response_v1
+    - multimodal_patient_response_gaze_history_v1
+    - compact_tracking_force_gaze_history_applied_k
+    - tracking_vector_force_gaze_history_applied_k
+    - global_target_task_local_motion_force_gaze_history_applied_k
+    - global_target_task_local_interaction_robot_force_gaze_applied_k
+  order:
+    - e_c_norm
+    - target_x_norm
+    - target_y_norm
+    - target_v_radial_norm
+    - target_v_tangential_norm
+    - error_radial_norm
+    - error_tangential_norm
+    - d_e_norm
+    - f_motion_norm
+    - f_correction_norm
+    - robot_force_motion_norm
+    - robot_force_correction_norm
+    - current_delta_k_norm
+  force_semantics:
+    f_motion_norm: positive along target motion; negative against target motion
+    f_correction_norm: positive toward current target; negative away from current target
+    robot_force_motion_norm: signed actual robot command force along target motion
+    robot_force_correction_norm: signed actual robot command force toward current target
+  task_kinematics_semantics:
+    target_position: displacement from the declared trajectory center divided by trajectory radius
+    target_velocity: radial and motion-aligned tangential components divided by the maximum speed in the declared training-period range
+    signed_position_error: target-minus-endpoint error projected onto radial and motion-aligned tangential axes, divided by e_scale_m
+  scales:
+    e_m_scale_m: 0.05
+    e_c_scale_m: 0.05
+    e_scale_m: 0.05
+    d_e_scale_mps: 0.02
+    force_scale_n: 30.0
+    task_support_scale_n: 10.850979408344735
+    e_bar_scale_m: 0.05
+
+action:
+  contract_version: 0.5-upper-range-calibrated
+  profile: k_coupled_d_fixed_m_dk_m080_p120
+  fixed_inertia_profile: kd_fixed_inertia_v1
+  coupled_damping_profile: k_coupled_d_fixed_m_dk_m080_p120
+  experimental_profile: kdm_experimental_v1
+  inertia_enable_gate: compare K/D, K/D with fixed M, and K/D/M residual learning separately
+  policy_output_space: normalized [-1, 1]
+  order:
+    - delta_k
+  bounds:
+    delta_k: [-0.80, 1.20]
+    delta_d: [-0.15, 0.30]
+    delta_m: [-0.20, 0.40]
+  rate_limit_per_second:
+    delta_k: 5.0
+    delta_d: 2.5
+    delta_m: 2.5
+
+impedance:
+  training_base:
+    K_n_per_m: 60.0
+    D_n_s_per_m: 6.347507777144453
+    M_kg: 0.16787856242045548
+  training_base_calibration:
+    trajectory_boundary_m: 0.02
+    real_interaction_task_component_reference_n: 10.850979408344735
+    stiffness_force_at_boundary_n: 1.2
+    stiffness_force_to_real_task_component_ratio: 0.11058909567897283
+    damping_ratio_definition: D / (2 * sqrt(K * M))
+    damping_ratio: 1.0
+    minimum_task_path_cartesian_arm_inertia_kg: 0.47005997477727535
+    maximum_residual_scaled_inertia_to_arm_inertia_ratio: 0.50
+    evidence:
+      - ../reports/E0_REAL_FORCE_SCALE_AUDIT.json
+      - ../reports/E0_FORCE_SCALE_DEFAULT_VALIDATION.json
+      - ../reports/E0_PATIENT_STATE_SWEEP_DEFAULT_VALIDATION.json
+  deployment_base:
+    K_n_per_m: 600.0
+    D_n_s_per_m: 225.0
+    M_kg: 100.0
+  mapping: multiplicative residual
+  inertia_enabled: true after physical residual validation
+
+safety:
+  force_warning_n: 30.0
+  protect_hold_seconds: 1.0
+  recovery_seconds: 0.5
+  protective_stiffness_multiplier: 4.0
+  single_parameter_writer: true
+
+policy:
+  algorithm: SAC
+  deployment_mode: deterministic
+  online_weight_update: false
+
+simulation:
+  random_streams:
+    mode: independent_component_streams
+    components: [environment, patient_motor, gaze, gaze_motor]
+    purpose: preserve common physical random numbers in paired patient comparisons
+  axis_force_limit_n: 30.0
+  trajectory:
+    center_x_m: 0.32
+    center_y_m: -0.20
+    radius_m: 0.08
+    period_seconds: 10.0
+    training_period_range_seconds: [6.0, 12.0]
+  disturbance:
+    trigger_probability_per_step: 0.0
+    duration_steps: 15
+    force_min_n: 4.0
+    force_max_n: 10.0
+  virtual_patient:
+    ability_range: [0.0, 1.0]
+    proportional_gain_n_m_per_rad: [24.0, 18.0]
+    derivative_gain_n_m_s_per_rad: [2.1, 1.5]
+    maximum_active_joint_torque_n_m: [3.5, 2.5]
+    passive_joint_stiffness_n_m_per_rad: [2.70, 1.80]
+    passive_joint_damping_n_m_s_per_rad: [1.20, 0.84]
+    maximum_passive_joint_torque_n_m: [3.0, 2.0]
+    base_motor_noise_n_m: 0.10
+    base_reaction_delay_seconds: 0.04
+    minimum_noise_capability_factor: 0.05
+    behavior_profile: stable_attentive
+    low_participation_recruitment_fraction: 0.50
+    participation_response_half_time_seconds: 1.625
+    participation_recovery_half_time_seconds: 1.625
+  gaze_motor_coupling:
+    enabled: true
+    mode: graded_visual_target_v1
+    mild_offset_radius_fraction: 0.11
+    severe_offset_radius_fraction: 0.34
+    graded_response_half_time_seconds: 1.625
+    graded_recovery_half_time_seconds: 1.625
+    graded_maximum_offset_radius_fraction: 0.56
+
+reward:
+  robot_force_scale_n: 10.850979408344735
+  robot_contribution_weight: 32.0
+  tracking_within_tolerance_weight: 0.70
+  tracking_excess_weight: 4.0
+  action_smoothness_weight: 0.1
+  discount_gamma_per_decision: 0.99
+  calibration_evidence: ../reports/E1_REWARD_WEIGHT_FINAL_VALIDATION.json
+  interpretation: task error, executed robot force, and normalized action change; discount gamma is defined per 0.5 s learner decision; Stage 5 artifacts retain their exported configuration
+
+mechanical_assessment:
+  force_evidence_weight: 0.65
+  force_evidence: patient task-directed support, opposing force, and robot contribution
+  capable_patient_task_force_reference_n: 10.850979408344735
+  support_noise_floor_n: 0.5
+  state_categories:
+    - active_completion
+    - assisted_completion
+    - effortful_incomplete
+    - insufficient_or_obstructive
+  position_evidence: trajectory error and worsening rate
+  gaze_role: secondary observation; never overrides mechanical qualification
+
+gaze_generation:
+  mode: measured_contiguous_error_then_grade_25hz_v1
+  source: assets/gaze_error_sequences_25hz.npz
+  source_derivation: 64 synchronized records resampled to contiguous 25 Hz gaze-minus-target sequences
+  source_trials: 64
+  source_valid_samples: 409063
+  temporal_sequence_asset: assets/gaze_error_sequences_25hz.npz
+  minimum_contiguous_seconds: 25.0
+  update_hz: 25.0
+  coordinate: Unity visual-task coordinate
+  task_radius_units: 4.0
+  generation_order: measured contiguous gaze error first; grade and event construction second
+  classification_window_seconds: 0.50
+  mild_loss_threshold_relative_error: 0.35
+  severe_loss_threshold_relative_error: 1.00
+  event_definition: one contiguous non-normal classified interval; no prescribed event rate or duration
+  normalized_feature: radial gaze-target error divided by task radius
+  # Retained only for explicit legacy_measured_iid_v1 comparisons.
+  natural_sigma_task_xy: [0.48371956839305497, 0.7011995887717813]
+  natural_burst_probability_per_sample: 0.11442406140931435
+  burst_sigma_multiplier_over_base: 1.0866284395272938
+  fatigue_drift_linear_coeff: 1.1686635015145757
+  evidence_boundary: healthy-participant records calibrate gaze deviation only; they do not define disease-related motor disturbance
+  motor_coupling: gaze history perturbs the patient-perceived target; force changes emerge through shared dynamics
+  policy_effectiveness_test: separate matched-physics observation ablation

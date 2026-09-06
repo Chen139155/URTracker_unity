@@ -1,0 +1,49 @@
+# This repository tracks the V10 controller implementation only.
+# Other projects, manuscripts, datasets, reports, trained weights, and local
+# tool state under D:\RL remain outside this repository.
+/*
+
+!/.gitignore
+!/README.md
+!/run_0811.cmd
+!/run_engineering_small_a_0814.cmd
+!/run_engineering_small_ab_0814.cmd
+!/run_engineering_small_b_0814.cmd
+
+!/v10_independent/
+/v10_independent/*
+!/v10_independent/.gitignore
+!/v10_independent/configs/
+!/v10_independent/configs/**
+!/v10_independent/src/
+!/v10_independent/src/**
+!/v10_independent/scripts/
+!/v10_independent/scripts/**
+!/v10_independent/tests/
+!/v10_independent/tests/**
+
+# Generated and local-only files inside the allowlisted code trees.
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/*.log
+**/*.tmp
+**/*.bak
+**/*.xlsx
+**/*.xls
+**/*.csv
+**/*.npz
+**/*.npy
+**/*.pt
+**/*.pth
+**/*.ckpt
+
+# Paper-only plotting and document-generation scripts are intentionally omitted.
+/v10_independent/scripts/plot_*.py
+/v10_independent/scripts/crop_*.py
+/v10_independent/scripts/audit_formal_n8_figure_candidates_*.py
+/v10_independent/scripts/replay_k30_paper_metrics_*.py
+/v10_independent/scripts/build_real_robot_operator_manual_*.py
+/v10_independent/scripts/build_v10_controller_experience_questionnaire*.py
